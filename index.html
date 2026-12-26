@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090909">
+<meta name="description" content="BLOCO DE NOTAS SL - suas anotações em um só lugar.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<title>BLOCO DE NOTAS SL</title>
+<style>
+:root{color-scheme:dark;--bg:#090909;--panel:#151515;--panel2:#202020;--line:#303030;--txt:#f5f5f5;--muted:#a5a5a5;--accent:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:26px 20px 18px;position:sticky;top:0;background:#090909ed;backdrop-filter:blur(12px);z-index:2;border-bottom:1px solid var(--line)}
+.brand{font-size:12px;letter-spacing:3px;color:var(--muted);font-weight:700}.head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:25px;margin:5px 0 0;letter-spacing:.3px}.count{font-size:12px;color:var(--muted);margin-top:5px}
+main{max-width:760px;margin:auto;padding:18px 16px 110px}
+.search{width:100%;padding:14px 15px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--txt);font-size:16px;outline:none}
+.search:focus, input:focus,textarea:focus{border-color:#777}
+.notes{display:grid;gap:12px;margin-top:18px}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;cursor:pointer}
+.note h2{font-size:17px;margin:0 0 7px;overflow-wrap:anywhere}.preview{font-size:14px;color:#bdbdbd;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.meta{font-size:11px;color:#858585;margin-top:12px}
+.empty{text-align:center;color:var(--muted);padding:55px 20px}.empty strong{display:block;color:var(--txt);font-size:18px;margin-bottom:8px}
+.fab{position:fixed;right:22px;bottom:24px;border:0;border-radius:18px;background:#f2f2f2;color:#111;font-size:27px;width:60px;height:60px;box-shadow:0 8px 28px #0009;cursor:pointer}
+dialog{width:min(94vw,620px);max-height:90vh;border:1px solid var(--line);border-radius:20px;background:#111;color:var(--txt);padding:0;box-shadow:0 20px 80px #000b}
+dialog::backdrop{background:#000b;backdrop-filter:blur(3px)}
+.editor{padding:20px;display:flex;flex-direction:column;gap:13px}.editor-top{display:flex;align-items:center;justify-content:space-between}.editor-top h2{font-size:18px;margin:0}
+input,textarea{width:100%;background:#191919;color:var(--txt);border:1px solid var(--line);border-radius:12px;padding:14px;font:inherit;outline:none}
+#title{font-weight:700;font-size:18px}textarea{resize:vertical;min-height:42vh;line-height:1.55}
+.actions{display:flex;gap:9px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+button{font:inherit;cursor:pointer}.btn{border:1px solid var(--line);border-radius:12px;padding:11px 15px;background:#222;color:var(--txt)}.primary{background:#f2f2f2;color:#111;border-color:#f2f2f2;font-weight:700}.danger{color:#ff7777}
+.toast{position:fixed;left:50%;bottom:95px;transform:translateX(-50%);background:#eee;color:#111;padding:10px 16px;border-radius:20px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}.toast.show{opacity:1}
+@media(min-width:600px){.notes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header><div class="head"><div><div class="brand">SL • ANOTAÇÕES</div><h1>BLOCO DE NOTAS SL</h1><div class="count" id="count">0 anotações</div></div><div aria-hidden="true" style="font-size:28px">▤</div></div></header>
+<main>
+<input class="search" id="search" type="search" placeholder="Pesquisar notas..." aria-label="Pesquisar notas">
+<section class="notes" id="notes"></section>
+</main>
+<button class="fab" id="add" aria-label="Criar anotação">＋</button>
+<dialog id="editor">
+<form class="editor" method="dialog" onsubmit="return false">
+<div class="editor-top"><h2 id="editorHeading">Nova anotação</h2><button class="btn" id="close" type="button">Fechar</button></div>
+<input id="title" maxlength="100" placeholder="Título da anotação">
+<textarea id="body" placeholder="Escreva sua anotação aqui..."></textarea>
+<div class="actions"><button class="btn danger" id="delete" type="button" hidden>Excluir</button><span style="flex:1"></span><button class="btn primary" id="save" type="button">Salvar nota</button></div>
+</form>
+</dialog>
+<div class="toast" id="toast">Salvo!</div>
+<script>
+const KEY='bloco-notas-sl-v1';
+let notes=load(), editing=null, timer;
+const $=id=>document.getElementById(id);
+function load(){try{return JSON.parse(localStorage.getItem(KEY)||'[]')}catch{return []}}
+function persist(){localStorage.setItem(KEY,JSON.stringify(notes))}
+function dateLabel(ts){return new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(new Date(ts))}
+function escapeHTML(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function render(){
+ const q=$('search').value.trim().toLowerCase();
+ const filtered=notes.filter(n=>(n.title+' '+n.body).toLowerCase().includes(q)).sort((a,b)=>b.updated-a);
+ $('count').textContent=notes.length+' '+(notes.length===1?'anotação':'anotações');
+ $('notes').innerHTML=filtered.length?filtered.map(n=>`<article class="note" data-id="${n.id}"><h2>${escapeHTML(n.title||'Sem título')}</h2><div class="preview">${escapeHTML(n.body||'Sem conteúdo')}</div><div class="meta">Atualizada em ${dateLabel(n.updated)}</div></article>`).join(''):`<div class="empty"><strong>${q?'Nenhuma nota encontrada':'Suas ideias começam aqui'}</strong>${q?'Tente outra pesquisa.':'Toque no botão + para criar sua primeira anotação.'}</div>`;
+ document.querySelectorAll('.note').forEach(el=>el.addEventListener('click',()=>openNote(el.dataset.id)));
+}
+function openNote(id=null){
+ editing=id;const n=notes.find(x=>x.id===id);
+ $('editorHeading').textContent=n?'Editar anotação':'Nova anotação';
+ $('title').value=n?.title||'';$('body').value=n?.body||'';
+ $('delete').hidden=!n;$('editor').showModal();$('title').focus();
+}
+function toast(msg){$('toast').textContent=msg;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),1400)}
+$('add').onclick=()=>openNote();$('close').onclick=()=>$('editor').close();$('search').oninput=render;
+$('save').onclick=()=>{
+ const title=$('title').value.trim(), body=$('body').value.trim();
+ if(!title&&!body){toast('Escreva algo antes de salvar');return}
+ const now=Date.now();
+ if(editing){const n=notes.find(x=>x.id===editing);n.title=title;n.body=body;n.updated=now}
+ else notes.push({id:crypto.randomUUID?crypto.randomUUID():String(now)+Math.random(),title,body,created:now,updated:now});
+ persist();render();$('editor').close();toast('Nota salva!');
+};
+$('delete').onclick=()=>{
+ if(!editing)return;
+ if(!confirm('Excluir esta anotação?'))return;
+ notes=notes.filter(n=>n.id!==editing);persist();render();$('editor').close();toast('Nota excluída');
+};
+render();
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script>
+</body></html>
